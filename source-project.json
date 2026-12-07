@@ -1,0 +1,11 @@
+{
+  "projectId": "2694e23d-328f-4e02-a908-073fd89c29fc",
+  "environmentId": "e5d0506c-8d1b-4b88-af7a-d4ab103ac241",
+  "services": {
+    "SignuDoc": "e44bc31d-5b46-4e9b-9787-9a5ccab3bf20",
+    "Postgres": "16501dc3-b56b-43da-9cc8-116cec09b348"
+  },
+  "domains": {
+    "SignuDoc": "https://signudoc-production-e7e86cb7.up.railway.app"
+  }
+}

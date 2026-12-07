@@ -43,11 +43,11 @@ try {
   if (args[1] === '--check') {
     const [, , id, sha, email, password] = args;
     await login(email, password);
-    const r = await page.request.get(`/api/envelopes/${id}/download?type=signed`);
+    const r = await page.request.get(process.env.NO_SEND ? `/api/envelopes/${id}/document` : `/api/envelopes/${id}/download?type=signed`);
     assert.equal(r.status(), 200, `download after redeploy: ${r.status()}`);
     const got = createHash('sha256').update(await r.body()).digest('hex');
-    assert.equal(got, sha, 'signed PDF changed or lost after redeploy');
-    console.log(JSON.stringify({ ok: true, check: 'signed PDF survived redeploy, login still works', sha256: got }));
+    assert.equal(got, sha, 'PDF changed or lost after redeploy');
+    console.log(JSON.stringify({ ok: true, check: 'PDF survived redeploy, login still works', sha256: got }));
   } else {
     const [, email, password, flag] = args;
     const tag = Math.random().toString(36).slice(2, 8);
@@ -100,6 +100,21 @@ try {
     await page.getByRole('button', { name: /^Next (->|→)$/ }).click();
     await page.waitForURL(/\/review$/);
     console.error('draft: PDF uploaded, signer named, field placed');
+
+    if (process.env.NO_SEND) {
+      // No email provider: stop at the review page. The uploaded PDF is read
+      // back from the volume; --check DOC compares it after a redeploy.
+      await page.getByRole('button', { name: 'Send envelope' }).waitFor();
+      const r = await page.request.get(`/api/envelopes/${envelopeId}/document`);
+      assert.equal(r.status(), 200, `document ${r.status()}`);
+      const body = await r.body();
+      assert.equal(body.subarray(0, 5).toString(), '%PDF-');
+      assert.ok(body.toString('latin1').includes(tag) || body.length > 500, 'not our PDF');
+      assert.deepEqual(errors, [], `5xx during journey: ${errors.join(', ')}`);
+      const sha256 = createHash('sha256').update(body).digest('hex');
+      console.log(JSON.stringify({ ok: true, envelopeId, sha256, path: 'document', bytes: body.length }));
+      process.exit(0);
+    }
 
     await page.getByRole('button', { name: 'Send envelope' }).click();
     const confirm = page.getByRole('dialog', { name: 'Send this envelope?' });

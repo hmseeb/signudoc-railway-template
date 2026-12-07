@@ -1,0 +1,51 @@
+{
+  "$note": "Build sheet for SignuDoc (NYLLON-SOFTWARE/SignuDoc, MIT), pinned to v0.9.7 (f4292c1, 2026-12-04). Upstream targets Vercel (Neon, Vercel Blob, Vercel cron, Resend) and ships no image; its docs/self-hosting.md says it runs anywhere with Node 24 + Postgres, files on local disk. So: (1) our image ghcr.io/hmseeb/signudoc-railway, built from the release tag by this repo's workflow, app code untouched. Its CMD runs railway/boot.mjs, which does what Vercel does around the app: migrations on boot (Vercel runs them in its build), Next on :: (IPv6 private network + IPv4 healthchecker), and the vercel.json cron routes (/api/internal/retention, /api/internal/webhooks) every 24h with CRON_SECRET. No start command on purpose: the image CMD is the boot. (2) Files on a volume at /data, STORAGE_LOCAL_DIR=/data/storage (a subdir: Railway volumes ship lost+found). One app service only: a volume cannot be shared. (3) Email: required RESEND_API_KEY prompt. Verified 2026-12-08 locally: with no key, sending an envelope is refused 503 (EnvelopeMutationError EMAIL_NOT_CONNECTED); with an invalid key, the send 500s. So the app does nothing useful without a real key. Policy gate: CLEAR. Signers receive transactional mail through the deployer's own Resend account over HTTPS, the shape Railway staff recommended on 2026-08-08; no SMTP from Railway IPs, no third-party probing. (4) The backup route needs a second Vercel Blob store, so it is not scheduled; Railway volume backups cover /data and Postgres.",
+  "name": "SignuDoc",
+  "services": {
+    "SignuDoc": {
+      "$note": "STRICT_SECRETS=1 makes the app refuse to start without BETTER_AUTH_SECRET (32+) and closes /api/internal/* without CRON_SECRET; both are generated. BETTER_AUTH_SECRET must never change after first boot: it encrypts the seal key and two-step secrets. SETUP_TOKEN is generated so a stranger who finds the fresh URL first cannot claim the install; the deployer copies it from Variables. Healthcheck /verify: public, 200 on a fresh install (/ redirects to /setup), no hyphen (Railway rejects hyphens in healthcheckPath).",
+      "icon": "https://raw.githubusercontent.com/NYLLON-SOFTWARE/SignuDoc/v0.9.7/src/app/icon.svg",
+      "source": {"image": "ghcr.io/hmseeb/signudoc-railway:0.9.7"},
+      "deploy": {
+        "healthcheckPath": "/verify",
+        "restartPolicyType": "ALWAYS"
+      },
+      "networking": {"port": 3000},
+      "volumeMounts": {"mountPath": "/data"},
+      "variables": {
+        "PORT": {"defaultValue": "3000", "description": "Port the app listens on. The public domain targets it."},
+        "DATABASE_URL": {"defaultValue": "${{Postgres.DATABASE_URL}}", "description": "Postgres on the private network. Migrations run on every boot."},
+        "APP_URL": {"defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}", "description": "Public address, used in signing links and emails. With a custom domain, set it to https://YOUR_DOMAIN."},
+        "RESEND_API_KEY": {"description": "Your Resend API key (free plan at resend.com). SignuDoc emails signing links and finished documents through it. Documents cannot be sent without it."},
+        "SETUP_TOKEN": {"defaultValue": "${{secret(24, \"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789\")}}", "description": "Asked for on the first-run /setup page, so only you can claim the new install. Copy it from here."},
+        "BETTER_AUTH_SECRET": {"defaultValue": "${{secret(64, \"abcdef0123456789\")}}", "description": "Signs sessions and encrypts the seal key and two-step sign-in secrets. Never change it after the first boot."},
+        "CRON_SECRET": {"defaultValue": "${{secret(48, \"abcdef0123456789\")}}", "description": "Bearer token for the daily cleanup, reminders and webhook retries, which the app calls on itself."},
+        "CLIENT_IP_HEADER": {"$note": "Verified 2026-12-08 on the live source project: a request carrying a forged X-Real-IP: 6.6.6.6 and X-Forwarded-For: 7.7.7.7 was recorded in the audit log with the caller's real address, so Railway's edge overwrites X-Real-IP. Without this, upstream guesses from X-Forwarded-For first and a visitor can forge the address in the signing audit trail and dodge rate limits.", "defaultValue": "x-real-ip", "description": "Header Railway's edge writes the visitor's real address to. Used for rate limits and the signing audit trail."},
+        "STRICT_SECRETS": {"defaultValue": "1", "description": "Refuse to start without the secrets above, and keep the internal routes closed without CRON_SECRET."},
+        "STORAGE_DRIVER": {"defaultValue": "local", "description": "PDFs are kept on this service's volume."},
+        "STORAGE_LOCAL_DIR": {"defaultValue": "/data/storage", "description": "Folder on the volume where PDFs are kept."}
+      }
+    },
+    "Postgres": {
+      "$note": "Railway's own Postgres template service, copied from template(code:\"postgres\") on 2026-12-08 (postgres-ssl:18). No sslmode in DATABASE_URL, so SignuDoc's normalizeDatabaseUrl leaves it as a plain private-network connection.",
+      "icon": "https://devicons.railway.app/i/postgresql.svg",
+      "source": {"image": "ghcr.io/railwayapp-templates/postgres-ssl:18"},
+      "deploy": {"requiredMountPath": "/var/lib/postgresql/data"},
+      "volumeMounts": {"mountPath": "/var/lib/postgresql/data"},
+      "variables": {
+        "PGDATA": {"defaultValue": "/var/lib/postgresql/data/pgdata", "description": "Location where the database will be initialized"},
+        "PGHOST": {"defaultValue": "${{RAILWAY_PRIVATE_DOMAIN}}", "description": "Railway Private Domain Name."},
+        "PGPORT": {"defaultValue": "5432", "description": "Port to connect to Postgres."},
+        "PGUSER": {"defaultValue": "${{ POSTGRES_USER }}", "description": "Required variable for Data panel"},
+        "PGDATABASE": {"defaultValue": "${{POSTGRES_DB}}", "description": "Required variable for the data panel."},
+        "PGPASSWORD": {"defaultValue": "${{POSTGRES_PASSWORD}}", "description": "Required variable for Data panel"},
+        "POSTGRES_DB": {"defaultValue": "railway", "description": "Default database created when image is started."},
+        "DATABASE_URL": {"defaultValue": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}", "description": "URL to connect to Postgres database."},
+        "POSTGRES_USER": {"defaultValue": "postgres", "description": "User to connect to Postgres DB"},
+        "SSL_CERT_DAYS": {"defaultValue": "820", "description": "SSL certificate expiry in days."},
+        "POSTGRES_PASSWORD": {"defaultValue": "${{ secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\") }}", "description": "Password to connect to DB"},
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {"defaultValue": "60", "description": "Allow Postgres to cleanly shut down"}
+      }
+    }
+  }
+}
