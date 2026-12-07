@@ -2,6 +2,10 @@
 
 Railway template for [SignuDoc](https://github.com/NYLLON-SOFTWARE/SignuDoc) v0.9.7, the open source DocuSign alternative. Upstream is built for Vercel and ships no container image. This repo builds one from the tagged release and adds a boot script that does what Vercel does around the app.
 
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/signudoc-official-release)
+
+Published 2026-12-08 as **SignuDoc (Official Release)**, template `6d06b10f-cdba-43b6-92b5-2817d82afd63` in Auromations.
+
 The deployer guide is the marketplace listing: [TEMPLATE_OVERVIEW.md](TEMPLATE_OVERVIEW.md).
 
 ## Topology
